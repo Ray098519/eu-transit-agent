@@ -77,7 +77,7 @@ def test_keeps_conditions_model_forgot(monkeypatch):
 
 def test_tolerates_nested_exclude(monkeypatch):
     script(monkeypatch, ("search_routes", {"origin": "Berlin", "destination": "Prague", "exclude": [["bus"]]}))
-    assert ask("从柏林到布拉格")["query"]["exclude"] == ["bus"]
+    assert ask("从柏林到布拉格，不坐大巴")["query"]["exclude"] == ["bus"]
 
 
 def test_malformed_tool_call_falls_back(monkeypatch):
@@ -87,3 +87,10 @@ def test_malformed_tool_call_falls_back(monkeypatch):
     monkeypatch.setattr(llm, "chat", chat)
     data = ask("从柏林到布拉格")
     assert len(data["routes"]) == 3 and "关键词" in data["steps"][0]
+
+
+def test_ignores_invented_limits(monkeypatch):
+    script(monkeypatch, ("search_routes", {"origin": "Berlin", "destination": "Prague",
+                                           "max_transfers": 0, "exclude": ["plane"]}))
+    query = ask("从柏林到布拉格")["query"]
+    assert query["max_transfers"] is None and query["exclude"] == []
