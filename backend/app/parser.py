@@ -1,16 +1,8 @@
-"""把自然语言变成 Query。配置了大模型就用大模型，否则用关键词规则。"""
-import asyncio
-import json
-import logging
-import os
+"""关键词规则解析。没配置大模型或大模型不可用时使用。"""
 import re
 from datetime import date, timedelta
 
-import httpx
-
 from .models import Query
-
-log = logging.getLogger(__name__)
 
 CITIES = {
     "柏林": "Berlin", "布拉格": "Prague", "维也纳": "Vienna", "慕尼黑": "Munich",
@@ -70,52 +62,3 @@ def rule_parse(text: str, previous: Query | None, today: date) -> Query:
     elif re.search("最快|时间短", text):
         q.sort = "duration"
     return q
-
-
-PROMPT = """你是交通查询条件解析器。今天是 {today}。
-上一轮条件：{previous}
-根据用户新的话更新条件，只输出 JSON，字段：
-origin, destination（城市名，必须用英文，如 Hamburg，不要用中文；或 null）, date（YYYY-MM-DD 或 null）,
-exclude（数组，可选值 rail/bus/plane/ferry）, max_transfers（整数或 null）,
-sort（duration/departure/transfers）。用户没提到的字段沿用上一轮。"""
-
-
-async def parse(text: str, previous: Query | None, today: date) -> Query:
-    base, key, model = (os.getenv(k) for k in ("LLM_BASE_URL", "LLM_API_KEY", "LLM_MODEL"))
-    if not (base and key and model):
-        return rule_parse(text, previous, today)
-    system = PROMPT.format(today=f"{today}（星期{'一二三四五六日'[today.weekday()]}）", previous=previous.model_dump_json() if previous else "无")
-    try:
-        async with httpx.AsyncClient(timeout=30) as client:
-            body = {"model": model, "messages": [
-                {"role": "system", "content": system},
-                {"role": "user", "content": text},
-            ]}
-            if "bigmodel.cn" in base:
-                body["thinking"] = {"type": "disabled"}  # 只做条件提取，不需要深度思考
-            for wait in (3, 8, None):
-                r = await client.post(f"{base.rstrip('/')}/chat/completions",
-                                      headers={"Authorization": f"Bearer {key}"}, json=body)
-                if r.status_code != 429 or wait is None:
-                    break
-                log.warning("大模型返回 429，%s 秒后重试：%s", wait, r.text[:300])
-                await asyncio.sleep(wait)
-            if r.is_error:
-                log.warning("大模型接口返回 %s：%s", r.status_code, r.text[:300])
-            r.raise_for_status()
-        content = r.json()["choices"][0]["message"]["content"]
-        data = json.loads(content[content.index("{"): content.rindex("}") + 1])
-        # 模型常把没提到的字段填成 null，去掉后使用默认值
-        q = Query.model_validate({k: v for k, v in data.items() if v is not None})
-        # 模型有时返回中文城市名
-        for field in ("origin", "destination"):
-            if name := getattr(q, field):
-                setattr(q, field, CITIES.get(name.removesuffix("市"), name))
-        if day := relative_date(text, today):
-            q.date = day.isoformat()
-        elif q.date and q.date < today.isoformat():
-            q.date = None  # 过去的日期一定是算错了
-        return q
-    except (httpx.HTTPError, KeyError, ValueError) as e:
-        log.warning("大模型解析失败，改用规则解析：%s", e)
-        return rule_parse(text, previous, today)

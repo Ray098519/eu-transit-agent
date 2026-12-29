@@ -4,14 +4,14 @@ import RouteMap from './RouteMap.vue'
 import type { ChatResponse, Route } from './types'
 
 const input = ref('明天从柏林到布拉格')
-const messages = ref<{ who: 'user' | 'bot'; text: string }[]>([])
+const messages = ref<{ who: 'user' | 'bot'; text: string; steps?: string[] }[]>([])
 const routes = ref<Route[]>([])
 const selected = ref<Route | null>(null)
 const previous = ref<ChatResponse['query'] | null>(null)
 const demo = ref(false)
 const loading = ref(false)
 
-const names: Record<string, string> = { rail: '火车', bus: '大巴', plane: '飞机', ferry: '轮渡', walk: '步行' }
+const names: Record<string, string> = { rail: '火车', bus: '大巴', plane: '飞机', ferry: '轮渡', walk: '步行', subway: '地铁', tram: '电车', funicular: '缆车', aerial_lift: '索道', other: '其他' }
 // 接口返回带时区的时间，这里统一按中欧时间显示
 const clock = (iso: string) =>
   new Date(iso).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Berlin' })
@@ -30,7 +30,7 @@ async function send() {
     })
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
     const data: ChatResponse = await res.json()
-    messages.value.push({ who: 'bot', text: data.reply })
+    messages.value.push({ who: 'bot', text: data.reply, steps: data.steps })
     previous.value = data.query
     routes.value = data.routes
     selected.value = data.routes[0] ?? null
@@ -48,7 +48,10 @@ async function send() {
     <section class="panel">
       <h1>欧洲跨境公共交通规划</h1>
       <p v-if="demo" class="demo">当前为虚构的示例数据，不是真实班次。</p>
-      <p v-for="(m, i) in messages" :key="i" :class="['msg', m.who]">{{ m.text }}</p>
+      <div v-for="(m, i) in messages" :key="i" :class="['msg', m.who]">
+        <ol v-if="m.steps?.length" class="steps"><li v-for="(s, j) in m.steps" :key="j">{{ s }}</li></ol>
+        {{ m.text }}
+      </div>
       <button v-for="(r, i) in routes" :key="i" :class="['card', { active: r === selected }]" @click="selected = r">
         <strong>{{ clock(r.departure) }} – {{ clock(r.arrival) }}</strong>
         <span>{{ Math.floor(r.duration_minutes / 60) }} 小时 {{ r.duration_minutes % 60 }} 分 · 换乘 {{ r.transfers }} 次</span>
@@ -73,6 +76,7 @@ main { display: flex; height: 100vh; }
 .panel p { margin: 0; }
 .demo { background: #fff3cd; padding: 6px 10px; border-radius: 6px; font-size: 13px; }
 .msg { padding: 8px 10px; border-radius: 8px; background: #f1f1f1; }
+.steps { margin: 0 0 6px; padding-left: 18px; font-size: 12px; color: #666; }
 .msg.user { align-self: flex-end; background: #dceeff; }
 .card { display: flex; flex-direction: column; gap: 4px; text-align: left; font: inherit; padding: 10px; border: 1px solid #ccc; border-radius: 8px; background: #fff; cursor: pointer; }
 .card.active { border-color: #1565c0; box-shadow: 0 0 0 1px #1565c0; }

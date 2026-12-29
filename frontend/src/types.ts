@@ -6,5 +6,5 @@ export interface Route {
   duration_minutes: number; transfers: number; departure: string; arrival: string; legs: Leg[]
 }
 export interface ChatResponse {
-  reply: string; query: Record<string, unknown>; routes: Route[]; demo_data: boolean
+  reply: string; query: Record<string, unknown>; routes: Route[]; demo_data: boolean; steps: string[]
 }

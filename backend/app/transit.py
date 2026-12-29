@@ -97,6 +97,21 @@ async def _stop(client: httpx.AsyncClient, city: str) -> dict:
     return stop
 
 
+async def find_places(name: str) -> list[dict]:
+    """给大模型用的地点搜索，返回最多 5 个车站。"""
+    if demo_mode():
+        return [{"name": STATIONS.get(name, name), "country": "示例"}]
+    contact = os.getenv("CONTACT")
+    if not contact:
+        raise TransitError("请先在 backend/.env 里填写 CONTACT。")
+    try:
+        async with httpx.AsyncClient(timeout=30, headers={"User-Agent": f"eu-transit-agent/0.1 ({contact})"}) as client:
+            matches = await _get(client, "/v1/geocode", {"text": name, "type": "STOP"})
+    except httpx.HTTPError as e:
+        raise TransitError(f"地点搜索失败：{e}") from e
+    return [{"name": m["name"], "country": m.get("country", "")} for m in matches[:5]]
+
+
 def demo_routes(q: Query, day: date) -> list[Route]:
     """虚构的示例数据，只用于跑通界面，时刻与线路都不是真实班次。"""
     if (q.origin, q.destination) != ("Berlin", "Prague"):

@@ -1,4 +1,4 @@
-"""LangGraph 流程：解析需求 -> (信息不全则追问) -> 查询 -> 筛选排序。"""
+"""不依赖大模型的备用流程：解析需求 -> (信息不全则追问) -> 查询 -> 筛选排序。"""
 from datetime import date, datetime, timedelta
 from typing import TypedDict
 from zoneinfo import ZoneInfo
@@ -22,7 +22,7 @@ def today() -> date:
 
 
 async def parse_node(state: State):
-    return {"query": await parser.parse(state["message"], state.get("previous"), today())}
+    return {"query": parser.rule_parse(state["message"], state.get("previous"), today())}
 
 
 def need_more(state: State) -> str:
@@ -58,20 +58,25 @@ def rank(routes: list[Route], q: Query) -> list[Route]:
     return sorted(kept, key=keys[q.sort])
 
 
-def rank_node(state: State):
-    if state.get("reply"):
-        return {}
-    q = state["query"]
-    routes = rank(state["routes"], q)
+def describe(q: Query, routes: list[Route], total: int) -> str:
+    """回复文字由代码生成，避免大模型编造信息。"""
     names = {"rail": "火车", "bus": "大巴", "plane": "飞机", "ferry": "轮渡"}
     conditions = f"{q.date}，{q.origin} → {q.destination}"
     if q.exclude:
         conditions += "，不坐" + "、".join(names[m] for m in q.exclude)
     if q.max_transfers is not None:
         conditions += f"，最多换乘 {q.max_transfers} 次"
-    reply = (f"{conditions}。找到 {len(routes)} 条路线。" if routes
-             else f"{conditions}。没有符合条件的路线（接口返回 {len(state['routes'])} 条）。")
-    return {"routes": routes, "reply": reply}
+    if routes:
+        return f"{conditions}。找到 {len(routes)} 条路线。"
+    return f"{conditions}。没有符合条件的路线（接口返回 {total} 条）。"
+
+
+def rank_node(state: State):
+    if state.get("reply"):
+        return {}
+    q = state["query"]
+    routes = rank(state["routes"], q)
+    return {"routes": routes, "reply": describe(q, routes, len(state["routes"]))}
 
 
 def build():

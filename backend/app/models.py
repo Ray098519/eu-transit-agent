@@ -42,3 +42,4 @@ class ChatResponse(BaseModel):
     query: Query
     routes: list[Route] = Field(default_factory=list)
     demo_data: bool
+    steps: list[str] = Field(default_factory=list)   # 本次调用过的工具
